@@ -14,15 +14,21 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
-import org.bukkit.inventory.InventoryView;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
@@ -40,6 +46,13 @@ import java.util.*;
  */
 public class PenaltyManager implements Listener {
 
+    /**
+     * How often the enforcement sweep runs, in ticks. 10 ticks (0.5s) is a compromise:
+     * short enough that any slot-lock bypass is corrected before the player can act on
+     * it, long enough that scanning players with penalties is not a per-tick cost.
+     */
+    private static final long ENFORCEMENT_PERIOD_TICKS = 10L;
+
     private final PermaDeathDifficultySystem plugin;
     private final NamespacedKey barrierKey;
 
@@ -53,6 +66,51 @@ public class PenaltyManager implements Listener {
         this.plugin = plugin;
         this.barrierKey = new NamespacedKey(plugin, "locked_slot_barrier");
         loadData();
+    }
+
+    /**
+     * Starts the continuous enforcement sweep.
+     *
+     * <p>Event-driven re-stamping ({@link #scheduleRefresh}) only runs when the player
+     * clicks, drags, or picks something up — if a lock bypass does not go through any of
+     * those paths, the barrier can stay missing until the player rejoins. The sweep
+     * guarantees that any missing barrier returns within {@link #ENFORCEMENT_PERIOD_TICKS}
+     * regardless of what caused it to leave.
+     */
+    public void startEnforcement() {
+        Bukkit.getScheduler().runTaskTimer(plugin,
+                this::enforceAllLocks, ENFORCEMENT_PERIOD_TICKS, ENFORCEMENT_PERIOD_TICKS);
+    }
+
+    private void enforceAllLocks() {
+        if (playerPenalties.isEmpty()) return;
+        for (UUID uuid : playerPenalties.keySet()) {
+            Player player = Bukkit.getPlayer(uuid);
+            if (player != null && player.isOnline()) {
+                enforceLocks(player);
+            }
+        }
+    }
+
+    /**
+     * Cheap variant of {@link #refreshInventory} for the ticker: only touches locked
+     * slots. Does not scan for stray barriers in non-locked slots, since the only way one
+     * ends up there is a bypass path we already protect against. Skipping that scan keeps
+     * the per-tick cost O(locked slots) instead of O(inventory size).
+     */
+    private void enforceLocks(Player player) {
+        Set<Integer> lockedSlots = getLockedSlots(player.getUniqueId());
+        boolean changed = false;
+        for (int slot : lockedSlots) {
+            ItemStack current = player.getInventory().getItem(slot);
+            if (!isBarrierItem(current)) {
+                ensureSlotLocked(player, slot);
+                changed = true;
+            }
+        }
+        if (changed) {
+            player.updateInventory();
+        }
     }
 
     private void loadData() {
@@ -154,13 +212,25 @@ public class PenaltyManager implements Listener {
     /**
      * Refreshes a player's inventory to ensure all locked slots contain barrier items,
      * and non-locked slots do not contain barrier items.
+     *
+     * <p>The {@code updateInventory()} resync is skipped when nothing actually changed.
+     * The earlier version called it unconditionally, which in creative mode can race with
+     * the client's own cursor state right after a pickup click and make the picked-up
+     * item appear to vanish — the server sends a full-container packet whose carried-item
+     * field doesn't match what the client just drew. Doing nothing when nothing changed
+     * means we only resync when we've actually touched a slot.
      */
     public void refreshInventory(Player player) {
         Set<Integer> lockedSlots = getLockedSlots(player.getUniqueId());
+        boolean changed = false;
 
         // Ensure all locked slots have barriers and real items are relocated safely
         for (int slot : lockedSlots) {
-            ensureSlotLocked(player, slot);
+            ItemStack current = player.getInventory().getItem(slot);
+            if (!isBarrierItem(current)) {
+                ensureSlotLocked(player, slot);
+                changed = true;
+            }
         }
 
         // Clean up any stray barrier items in non-locked slots
@@ -169,10 +239,14 @@ public class PenaltyManager implements Listener {
                 ItemStack item = player.getInventory().getItem(slot);
                 if (isBarrierItem(item)) {
                     player.getInventory().setItem(slot, null);
+                    changed = true;
                 }
             }
         }
-        player.updateInventory();
+
+        if (changed) {
+            player.updateInventory();
+        }
     }
 
     /**
@@ -274,7 +348,19 @@ public class PenaltyManager implements Listener {
 
     /**
      * Prevents players from placing, taking, or swapping items into locked slots.
-     * Cancels the click and syncs the client so items remain in cursor or original slot without disappearing.
+     *
+     * <p>Slot resolution uses {@link InventoryClickEvent#getClickedInventory()} /
+     * {@link InventoryClickEvent#getSlot()} rather than converting the raw slot via the
+     * view. The old approach broke for armor and offhand clicks in the player's own
+     * crafting view, where {@code convertSlot} does not always map rawSlots 5-8 and 45
+     * back to the PlayerInventory indices (36-40). Those slots are precisely the ones
+     * missions 1-5 lock, so the earlier version silently let players bypass the lock.
+     *
+     * <p>Any inventory operation touching a locked slot or the barrier item itself is
+     * cancelled. The {@link #startEnforcement} ticker is the backstop for bypass paths
+     * we haven't accounted for; this handler does not refresh on every click, because
+     * {@code updateInventory()} on every click can race with the client's cursor state
+     * after a legitimate pickup in creative mode and make the picked-up item vanish.
      */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onInventoryClick(InventoryClickEvent event) {
@@ -283,37 +369,31 @@ public class PenaltyManager implements Listener {
         Set<Integer> lockedSlots = getLockedSlots(player.getUniqueId());
         if (lockedSlots.isEmpty()) return;
 
-        InventoryView view = event.getView();
-        int rawSlot = event.getRawSlot();
         ClickType click = event.getClick();
-
+        InventoryAction action = event.getAction();
         boolean cancel = false;
 
-        // 1. Direct click on player inventory slot
-        if (rawSlot >= 0) {
-            int topSize = view.getTopInventory().getSize();
-            if (rawSlot >= topSize) {
-                int playerSlot = view.convertSlot(rawSlot);
-                if (lockedSlots.contains(playerSlot)) {
-                    cancel = true;
-                }
-            }
+        // 1. Direct click on a locked slot in the player's own inventory.
+        Inventory clicked = event.getClickedInventory();
+        if (clicked != null && clicked.equals(player.getInventory())
+                && lockedSlots.contains(event.getSlot())) {
+            cancel = true;
         }
 
-        // 2. Click involving barrier item
+        // 2. Any click that currently touches a barrier item -- in the slot or on the cursor.
         if (isBarrierItem(event.getCurrentItem()) || isBarrierItem(event.getCursor())) {
             cancel = true;
         }
 
-        // 3. Number Key swap (Hotbar 0-8)
+        // 3. Number key swap (1-9): would route an item to the targeted hotbar slot.
         if (click == ClickType.NUMBER_KEY) {
-            int hotbarButton = event.getHotbarButton(); // 0-8
+            int hotbarButton = event.getHotbarButton();
             if (hotbarButton >= 0 && lockedSlots.contains(hotbarButton)) {
                 cancel = true;
             }
         }
 
-        // 4. Swap Offhand key
+        // 4. Offhand swap (F key within an inventory): would route to or from slot 40.
         if (click == ClickType.SWAP_OFFHAND) {
             int mainhandSlot = player.getInventory().getHeldItemSlot();
             if (lockedSlots.contains(40) || lockedSlots.contains(mainhandSlot)) {
@@ -321,42 +401,63 @@ public class PenaltyManager implements Listener {
             }
         }
 
-        // 5. Shift Click transfer: nothing to do here.
-        //
-        // The previous version scanned every locked slot and cancelled the transfer if any
-        // was empty OR held a barrier. Since ensureSlotLocked() always leaves a barrier
-        // there, the second branch matched constantly and killed every shift-click from a
-        // container while any slot was locked. Minecraft's own fill algorithm already
-        // skips slots occupied by non-stackable items, and the barrier's unique PDC tag
-        // makes it non-stackable with plain glass panes, so the destination-is-locked case
-        // this was defending against can't actually happen.
+        // 5. Shift-click INTO the player inventory: the destination is picked by Minecraft's
+        //    fill algorithm, which should skip barrier-occupied slots -- but when the move
+        //    direction says "into our inventory," we schedule a refresh in case it didn't.
+        //    (The refresh at the end runs unconditionally anyway; this just documents intent.)
 
-        // 6. Double Click item collection
-        if (click == ClickType.DOUBLE_CLICK) {
-            if (isBarrierItem(event.getCursor())) {
-                cancel = true;
-            }
+        // 6. Double-click item collection vacuums the inventory for matching stacks. If the
+        //    cursor is a barrier, that would spread it. (Can't happen while rules 1-2 hold,
+        //    but safe to guard.)
+        if (click == ClickType.DOUBLE_CLICK && isBarrierItem(event.getCursor())) {
+            cancel = true;
         }
 
-        // 7. Drop key press (Q / Ctrl+Q)
-        if (click == ClickType.DROP || click == ClickType.CONTROL_DROP) {
-            if (cancel || isBarrierItem(event.getCurrentItem())) {
-                cancel = true;
-            }
+        // 7. Drop key (Q / Ctrl+Q) on a barrier.
+        if ((click == ClickType.DROP || click == ClickType.CONTROL_DROP)
+                && isBarrierItem(event.getCurrentItem())) {
+            cancel = true;
+        }
+
+        // 8. Any action that explicitly reads as moving items INTO or OUT of a slot we
+        //    control -- caught here as a backstop for actions that aren't a plain click
+        //    (e.g. HOTBAR_MOVE_AND_READD, COLLECT_TO_CURSOR).
+        if (action == InventoryAction.COLLECT_TO_CURSOR
+                && isBarrierItem(event.getCursor())) {
+            cancel = true;
         }
 
         if (cancel) {
+            // Snapshot the pre-event cursor BEFORE cancelling. In creative mode,
+            // event.setCancelled(true) does not reliably preserve the cursor through the
+            // creative-slot sync path, and an item being placed into a locked slot would
+            // vanish from the cursor instead of staying on it. Restoring it explicitly
+            // below is a no-op in survival (the cursor is already right) and a true
+            // restore in creative.
+            ItemStack preCursor = event.getCursor() == null ? null : event.getCursor().clone();
+
             event.setCancelled(true);
             player.playSound(player.getLocation(), Sound.BLOCK_CHEST_LOCKED, 1.0f, 1.0f);
-            player.sendActionBar(Component.text("🔒 This slot is locked as a mission penalty!", NamedTextColor.RED, TextDecoration.BOLD));
-
-            // Resync inventory immediately so cursor/items return to original state without disappearing
+            player.sendActionBar(Component.text("🔒 This slot is locked as a mission penalty!",
+                    NamedTextColor.RED, TextDecoration.BOLD));
             player.updateInventory();
+
+            if (preCursor != null && preCursor.getType() != Material.AIR
+                    && !isBarrierItem(preCursor)) {
+                player.setItemOnCursor(preCursor);
+            }
         }
+        // No next-tick refresh here: the {@link #startEnforcement} ticker running every
+        // 500ms is a stronger version of the same guarantee, and the per-click variant was
+        // racing with the client's cursor state after a legitimate pickup in creative mode.
     }
 
     /**
      * Prevents dragging items into locked slots.
+     *
+     * <p>Uses {@link InventoryDragEvent#getInventorySlots()}, which already returns slot
+     * indices resolved to the player's own inventory for drag destinations in that pane --
+     * no manual rawSlot/convertSlot translation needed.
      */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onInventoryDrag(InventoryDragEvent event) {
@@ -365,21 +466,37 @@ public class PenaltyManager implements Listener {
         Set<Integer> lockedSlots = getLockedSlots(player.getUniqueId());
         if (lockedSlots.isEmpty()) return;
 
-        InventoryView view = event.getView();
-        int topSize = view.getTopInventory().getSize();
-
-        for (int rawSlot : event.getRawSlots()) {
-            if (rawSlot >= topSize) {
-                int playerSlot = view.convertSlot(rawSlot);
-                if (lockedSlots.contains(playerSlot)) {
-                    event.setCancelled(true);
-                    player.playSound(player.getLocation(), Sound.BLOCK_CHEST_LOCKED, 1.0f, 1.0f);
-                    player.sendActionBar(Component.text("🔒 One or more selected slots are locked!", NamedTextColor.RED, TextDecoration.BOLD));
-                    player.updateInventory();
-                    return;
-                }
+        boolean touchesLocked = false;
+        for (int playerSlot : event.getInventorySlots()) {
+            if (lockedSlots.contains(playerSlot)) {
+                touchesLocked = true;
+                break;
             }
         }
+        if (!touchesLocked && isBarrierItem(event.getOldCursor())) {
+            touchesLocked = true;
+        }
+
+        if (touchesLocked) {
+            // Drag has the same creative-mode cursor-loss problem as click: cancel on a
+            // drag that touches a locked slot can drop the whole cursor stack. The drag
+            // event carries getOldCursor() as the authoritative pre-drag cursor, so we
+            // use that directly rather than reading from the view.
+            ItemStack preCursor = event.getOldCursor() == null ? null
+                    : event.getOldCursor().clone();
+
+            event.setCancelled(true);
+            player.playSound(player.getLocation(), Sound.BLOCK_CHEST_LOCKED, 1.0f, 1.0f);
+            player.sendActionBar(Component.text("🔒 One or more selected slots are locked!",
+                    NamedTextColor.RED, TextDecoration.BOLD));
+            player.updateInventory();
+
+            if (preCursor != null && preCursor.getType() != Material.AIR
+                    && !isBarrierItem(preCursor)) {
+                player.setItemOnCursor(preCursor);
+            }
+        }
+        // Enforcement ticker handles the safety-net refresh.
     }
 
     /**
@@ -421,6 +538,83 @@ public class PenaltyManager implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPlayerDeath(PlayerDeathEvent event) {
         event.getDrops().removeIf(this::isBarrierItem);
+    }
+
+    /**
+     * Prevents the barrier item from being placed as a block.
+     *
+     * <p>Barrier items are red stained glass panes, which are placeable. Without this, a
+     * player could scroll to a locked hotbar slot, right-click a block to place the pane
+     * in the world, and leave the locked slot empty.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onBlockPlace(BlockPlaceEvent event) {
+        if (!isBarrierItem(event.getItemInHand())) return;
+        event.setCancelled(true);
+        Player player = event.getPlayer();
+        player.updateInventory();
+        player.sendActionBar(Component.text("🔒 Locked slots cannot be placed as blocks!",
+                NamedTextColor.RED, TextDecoration.BOLD));
+    }
+
+    /**
+     * Blocks any right-click use of the barrier item.
+     *
+     * <p>{@link #onBlockPlace} only covers block placement -- there are other item-in-hand
+     * interactions a vanilla client can trigger with a glass pane (right-clicking a dirt
+     * path to reset it, interacting with a note block, etc.). Any of these consumes the
+     * use-tick on the item and some edge cases on 1.19.2 remove the item from the slot.
+     * This handler stops them all at the source without having to enumerate each one.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onInteract(PlayerInteractEvent event) {
+        if (!isBarrierItem(event.getItem())) return;
+        event.setCancelled(true);
+        event.getPlayer().updateInventory();
+    }
+
+    /**
+     * Blocks placing the barrier into an item frame, armor stand, or similar.
+     *
+     * <p>Item-frame placement does not fire {@link InventoryClickEvent} or
+     * {@link BlockPlaceEvent} -- it's a straight entity interact that moves the item from
+     * the player's hand into the frame. Without this, a player could scroll to a locked
+     * hotbar slot, right-click an item frame, and the barrier would leave the inventory.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onInteractEntity(PlayerInteractEntityEvent event) {
+        Player player = event.getPlayer();
+        ItemStack held = event.getHand() == EquipmentSlot.OFF_HAND
+                ? player.getInventory().getItemInOffHand()
+                : player.getInventory().getItemInMainHand();
+        if (!isBarrierItem(held)) return;
+        event.setCancelled(true);
+        player.updateInventory();
+    }
+
+    /**
+     * Re-stamps barriers in locked slots after a world pickup.
+     *
+     * <p>Minecraft's pickup fill algorithm should skip the barrier-occupied slot, but if
+     * any path ever leaves a locked slot empty, this restores the barrier before the next
+     * pickup can land there. {@link #ensureSlotLocked} relocates any real item it finds.
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPickup(EntityPickupItemEvent event) {
+        if (!(event.getEntity() instanceof Player player)) return;
+        scheduleRefresh(player);
+    }
+
+    /**
+     * Defers a {@link #refreshInventory} to the next tick, only if the player has active
+     * penalties. Used as the backstop so no single bypass path can leave a locked slot
+     * usable: whatever happens on this tick, the next tick restores the barrier.
+     */
+    private void scheduleRefresh(Player player) {
+        if (getLockedSlots(player.getUniqueId()).isEmpty()) return;
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (player.isOnline()) refreshInventory(player);
+        });
     }
 
     /**

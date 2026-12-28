@@ -36,7 +36,7 @@ public class PDDSTabCompleter implements TabCompleter {
             switch (args[0].toLowerCase()) {
                 case "day" -> completions.addAll(Arrays.asList("set", "get", "advance"));
                 case "penalty" -> completions.addAll(Arrays.asList("add", "remove", "list"));
-                case "relic" -> completions.addAll(Arrays.asList("give", "list"));
+                case "relic" -> completions.addAll(Arrays.asList("give", "giveall", "list"));
                 case "mission" -> completions.addAll(Arrays.asList("status", "complete", "reset"));
             }
         } else if (args.length == 3) {
@@ -53,7 +53,7 @@ public class PDDSTabCompleter implements TabCompleter {
                     completions.addAll(getOnlinePlayerNames());
                 }
                 case "relic" -> {
-                    if (args[1].equalsIgnoreCase("give")) {
+                    if (args[1].equalsIgnoreCase("give") || args[1].equalsIgnoreCase("giveall")) {
                         completions.addAll(getOnlinePlayerNames());
                     }
                 }

@@ -229,6 +229,14 @@ relics:
     totem-of-true-god: true
     onigari-no-ryuuou: true
 
+  # ---- Curse Remover tuning ----
+  curse-remover:
+    # When true, Curse Remover automatically clears all mission-penalty slot locks on its
+    # holder every 5 seconds. Default is off because the always-on wipe makes slot-lock
+    # penalties untestable and uncounterable for any player carrying one. Set to true to
+    # restore the pre-2026-10 "nullify penalties while held" behaviour.
+    auto-clear-penalties: false
+
   # ---- Resource pack model overrides ----
   # Drives the custom models in resourcepack/. Set a relic to 0 to leave it looking like
   # its plain vanilla base item. Change these only if they clash with another resource

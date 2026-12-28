@@ -106,6 +106,7 @@ public final class PermaDeathDifficultySystem extends JavaPlugin {
         // Phase 3: Mission Listeners
         Bukkit.getPluginManager().registerEvents(missionManager, this);
         Bukkit.getPluginManager().registerEvents(penaltyManager, this);
+        penaltyManager.startEnforcement();
         MissionListener missionListener = new MissionListener(this, missionManager);
         Bukkit.getPluginManager().registerEvents(missionListener, this);
 

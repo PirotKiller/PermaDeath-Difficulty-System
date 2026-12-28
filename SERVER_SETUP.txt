@@ -1,0 +1,266 @@
+===============================================================================
+  PermaDeath - Server Owner Guide: Adding the Resource Pack
+===============================================================================
+
+This covers everything a server owner needs to push the relic resource pack
+to connecting players. If you only want the plugin without custom relic art,
+you can skip this file entirely - the plugin works without a pack.
+
+
+-------------------------------------------------------------------------------
+  WHAT YOU HAVE
+-------------------------------------------------------------------------------
+
+  target/pdds-relics.zip
+      The resource pack. This is the only file you need to host and share.
+      Current SHA-1: dbfdf7f4e7e9a799c04f414db4d0071ea1b1fc9d
+
+Keep that zip file untouched. If you repack it, rename it, or edit it,
+the SHA-1 changes and you must update server.properties to match.
+
+
+-------------------------------------------------------------------------------
+  STEP 1 - HOST THE ZIP AT A DIRECT-DOWNLOAD URL
+-------------------------------------------------------------------------------
+
+Minecraft needs a URL that returns the raw .zip bytes when hit with a
+plain HTTP GET. Share links do NOT work out of the box.
+
+What works:
+  - GitHub Releases (recommended - free, direct, versioned)
+      Create a release in your repo, attach pdds-relics.zip, use the
+      asset URL. It looks like:
+        https://github.com/<user>/<repo>/releases/download/v1/pdds-relics.zip
+
+  - A static web host you control
+      Any Nginx/Apache/Caddy serving the zip from a public path.
+
+  - A CDN (Cloudflare R2, Backblaze B2, AWS S3 with public read)
+      Fast + cheap. Use the direct object URL, not a signed URL.
+
+  - Paid Minecraft hosts with built-in pack hosting
+      Most managed hosts have a "resource pack" upload slot - use that
+      and skip to Step 3.
+
+What does NOT work directly:
+  - Google Drive share links (returns an HTML page, not the zip)
+  - Dropbox share links (unless you force dl=1 at the end)
+  - OneDrive share links
+  - MediaFire, Mega.nz, any ad-wall download page
+
+If a URL opens a download prompt in your browser instead of starting the
+download immediately, Minecraft can't use it either.
+
+Quick sanity test from your own PC:
+    curl -I "<your-url>"
+It should return "HTTP/1.1 200 OK" and "Content-Type: application/zip"
+(or "application/octet-stream"). If it returns 302, 403, or HTML,
+pick a different host.
+
+
+-------------------------------------------------------------------------------
+  STEP 2 - COMPUTE THE SHA-1
+-------------------------------------------------------------------------------
+
+The SHA-1 is a 40-character fingerprint of the zip file. Minecraft uses it
+to tell clients "the pack you cached is still the one I serve, don't
+re-download".
+
+You can use the pre-computed value shipped with this release:
+
+    dbfdf7f4e7e9a799c04f414db4d0071ea1b1fc9d
+
+...only if you did NOT modify, re-zip, or re-save the file in any way.
+If you did (or if a later update ships a new zip), recompute:
+
+  Windows (PowerShell):
+      Get-FileHash target\pdds-relics.zip -Algorithm SHA1
+
+  Windows (CMD):
+      certutil -hashfile target\pdds-relics.zip SHA1
+
+  macOS / Linux:
+      shasum -a 1 target/pdds-relics.zip
+
+  Git Bash on Windows:
+      sha1sum target/pdds-relics.zip
+
+Copy the 40-character hex string. Do NOT include spaces, filenames, or
+the "SHA1 hash of..." prefix some tools print.
+
+
+-------------------------------------------------------------------------------
+  STEP 3 - EDIT server.properties
+-------------------------------------------------------------------------------
+
+Stop the server first. Then open server.properties in a plain-text editor
+and set these four keys:
+
+    resource-pack=https://your-host/pdds-relics.zip
+    resource-pack-sha1=dbfdf7f4e7e9a799c04f414db4d0071ea1b1fc9d
+    resource-pack-prompt=PermaDeath relic art
+    require-resource-pack=true
+
+Line by line:
+
+    resource-pack
+        The direct URL from Step 1.
+
+    resource-pack-sha1
+        The 40-character hex from Step 2. If this does not match the
+        actual file hash, every single player will re-download the pack
+        on every single join. Your server log will also warn you.
+
+    resource-pack-prompt
+        Short text shown on the "accept pack?" prompt. Can be anything
+        up to a line or so. Supports section-sign colour codes if you
+        want (e.g. "&6PermaDeath relic art").
+
+    require-resource-pack
+        true  - players who decline the pack are kicked. Recommended
+                if the pack is central to how your server plays.
+        false - players can decline and keep the vanilla look. The
+                plugin still works for them.
+
+Save the file. Start the server.
+
+
+-------------------------------------------------------------------------------
+  STEP 4 - TEST
+-------------------------------------------------------------------------------
+
+  1. Launch Minecraft, join your server.
+  2. The pack prompt should appear within a few seconds of connecting.
+     Click Yes.
+  3. The pack downloads once and caches locally.
+  4. Give yourself a relic to confirm:
+         /pdds relic give YourName dragon-slayer
+     The sword should have purple-tinted blade colouring, not look
+     like a plain diamond sword.
+
+If the prompt never shows:
+  - Check the server console. On every join it logs any pack-fetch
+    errors (bad URL, 404, SHA mismatch, etc).
+  - Hit your URL in a web browser. The browser should immediately
+    start downloading pdds-relics.zip. If it shows a webpage, your
+    host is wrong.
+  - Make sure resource-pack= and resource-pack-sha1= have no leading
+    or trailing spaces.
+
+
+-------------------------------------------------------------------------------
+  UPDATING THE PACK LATER
+-------------------------------------------------------------------------------
+
+Whenever you ship a new zip:
+
+  1. Upload the new file to your host, overwriting the old one at the
+     same URL (or picking a new URL).
+  2. Recompute the SHA-1 (Step 2).
+  3. Update resource-pack-sha1 in server.properties.
+  4. Restart the server.
+
+Players will see the "download new pack?" prompt on their next join and
+cache the new version.
+
+Keeping the URL stable (e.g. https://your-host/packs/pdds-relics.zip)
+makes updating smooth. Only the SHA-1 line needs changing.
+
+If you push a new SHA-1 without re-uploading the file, every client
+hits a mismatch and re-downloads on every join - watch your server log
+for `resource pack hash mismatch` warnings.
+
+
+-------------------------------------------------------------------------------
+  MANAGED HOSTS (ATERNOS, SHOCKBYTE, APEX, PEBBLEHOST, ETC)
+-------------------------------------------------------------------------------
+
+Most managed hosts give you a web dashboard rather than raw access to
+server.properties. The procedure is the same, just through their UI:
+
+  - Find the "Resource Pack" or "server.properties" section of your
+    control panel.
+  - Paste the direct URL into the Resource Pack URL field.
+  - Paste the SHA-1 into the SHA-1 field.
+  - Toggle Require Resource Pack on if you want to force it.
+  - Save, then restart the server from the panel.
+
+Aternos specifically:
+  Options > Resource pack. Paste URL, paste SHA-1, save. Restart.
+
+If your host does NOT offer a resource-pack field and does NOT let you
+edit server.properties, you cannot auto-push the pack - players will
+have to install it manually (give them pdds-relics.zip and the manual
+instructions from GUIDE.txt).
+
+
+-------------------------------------------------------------------------------
+  HOSTING THE ZIP ON GITHUB RELEASES (RECOMMENDED FREE OPTION)
+-------------------------------------------------------------------------------
+
+GitHub Releases is a reliable free host. The URL is permanent for each
+release, serves the raw file, and you get versioning for free.
+
+  1. Push the project to a GitHub repo (public or private - private
+     works but requires auth, so use public for simplicity).
+  2. On your repo page: Releases > Draft a new release.
+  3. Tag: pick anything (v1, v2026-10, etc).
+  4. Drag pdds-relics.zip into the "Attach binaries" area.
+  5. Publish release.
+  6. Right-click the uploaded zip's filename on the published release
+     page > Copy link address. That is your resource-pack URL.
+
+Each release gets its own permanent URL, which also means older
+versions stay available if you ever need to roll back.
+
+
+-------------------------------------------------------------------------------
+  COMMON PITFALLS
+-------------------------------------------------------------------------------
+
+Prompt never appears for anyone.
+    resource-pack is unset or malformed. Check server.properties for
+    typos. The key is "resource-pack" (two words joined by a hyphen),
+    not "resourcepack" or "resource_pack".
+
+Prompt appears, download fails.
+    URL is wrong or the host returns an HTML error page. Hit the URL
+    in your browser - it must trigger an immediate zip download.
+
+Clients re-download on every single join.
+    SHA-1 does not match. Recompute (Step 2) and update
+    resource-pack-sha1.
+
+Players stuck on "Downloading resource pack..." forever.
+    The URL returns 302 / 301 redirects. Minecraft 1.19 handles one
+    redirect reliably, but not chains. Use the final direct URL.
+
+Players see a plain diamond sword where a relic should be custom.
+    They declined the pack, OR they have another resource pack above
+    the server pack with its own shield.json / sword.json / etc that
+    does not forward our overrides. Tell them to disable other packs
+    and re-accept the server pack.
+
+Players get kicked with "Required resource pack declined".
+    require-resource-pack=true kicks anyone who clicks No on the
+    prompt. If you want to let players opt out, set it to false and
+    restart.
+
+Pack size warnings in the client.
+    Not a concern - pdds-relics.zip is well under the Minecraft
+    download limit.
+
+
+-------------------------------------------------------------------------------
+  WHAT PLAYERS DO IF YOU CAN'T AUTO-PUSH
+-------------------------------------------------------------------------------
+
+Give them the pdds-relics.zip file and tell them:
+
+  1. In Minecraft: Options > Resource Packs > Open Pack Folder
+  2. Drop pdds-relics.zip in that folder.
+  3. Click the arrow next to it to move it to the active side.
+  4. Click Done.
+
+Their copy will persist across sessions. They need to replace the file
+themselves whenever you ship an update.

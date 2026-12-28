@@ -1,0 +1,108 @@
+===============================================================================
+  PermaDeath Difficulty System - Quick Guide
+===============================================================================
+
+A 35-day hardcore challenge. Each day gets harder. Finish daily missions
+for rewards, miss them and lose an inventory slot. 23 relics help you
+survive. Day 35 is the final boss.
+
+
+-------------------------------------------------------------------------------
+  INSTALLING THE RESOURCE PACK
+-------------------------------------------------------------------------------
+
+Automatic (most servers):
+  Join the server. When the pack prompt appears, click YES. Done.
+
+Manual (if no prompt appears):
+  1. Get pdds-relics.zip from your server owner.
+  2. In Minecraft: Options > Resource Packs > Open Pack Folder.
+  3. Drop the zip in that folder.
+  4. Click the arrow next to it to move it to the active side.
+  5. Click Done.
+
+Check it worked: get any relic and look at it. It should have custom
+colours. If it looks like a plain diamond sword, the pack is off.
+
+
+-------------------------------------------------------------------------------
+  WHAT TO EXPECT
+-------------------------------------------------------------------------------
+
+The server tracks a day from 1 to 35. One day = one real-time hour.
+Every day adds new dangers on top of all the previous ones.
+
+A few milestones:
+  Day 3    Can't sleep.
+  Day 6    Permanent thunderstorm.
+  Day 8    Nether unlocks.
+  Day 14   Torches burn you.
+  Day 21   End unlocks. Dragon fight.  You cap at 2 hearts.
+  Day 35   Final boss.
+
+
+-------------------------------------------------------------------------------
+  DAILY MISSIONS
+-------------------------------------------------------------------------------
+
+Every day has one mission (kill X mobs, obtain Y items, etc).
+
+  Finish it     -> reward lands in your inventory immediately.
+  Miss it       -> one of your inventory slots is locked (red glass
+                   pane) for the rest of the run.
+
+See what today's mission is:   /pdds mission status
+
+
+-------------------------------------------------------------------------------
+  RELICS
+-------------------------------------------------------------------------------
+
+Powerful items across three tiers. All of them have Curse of Vanishing -
+if you die, you lose them.
+
+Highlights:
+  Dragon Slayer         Sharpness VI diamond sword
+  Blade of Olympus      Sharpness VIII, no attack cooldown
+  Hermes Boots          Speed VII
+  Hercules Chestplate   Strength V + Resistance XXX + 100-damage Thorns
+  Totem of True God     Unlimited totem uses
+  Onigari-no-Ryuuou     1000 attack damage sword
+
+Ask an admin for the full list, or run `/pdds relic list`.
+
+
+-------------------------------------------------------------------------------
+  COMMANDS
+-------------------------------------------------------------------------------
+
+Anyone:
+  /pdds mission status        See today's mission + your progress
+  /pdds scoreboard            Toggle the sidebar on/off
+
+Admin only:
+  /pdds day get               What day is it?
+  /pdds day set <1-35>        Jump to a day
+  /pdds relic give <you> <id> Hand yourself a relic
+  /pdds penalty list <you>    What slots are locked
+  /pdds penalty remove <you> <slot>   Unlock a slot
+
+
+-------------------------------------------------------------------------------
+  COMMON PROBLEMS
+-------------------------------------------------------------------------------
+
+Pack isn't showing up:
+  Options > Resource Packs - make sure the server pack is on the right
+  (active) side. If not, re-join the server.
+
+Relics look like vanilla items:
+  Pack isn't loaded. See above.
+
+Worn armor looks vanilla even with the pack:
+  Minecraft 1.19 limitation. The pack can only change how armor looks in
+  your inventory and in your hand, not on your body.
+
+Locked slot vanishes:
+  If you have Curse Remover equipped, it used to erase slot locks. Make
+  sure the server has the latest plugin version.

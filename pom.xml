@@ -15,7 +15,7 @@
         <java.version>17</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- Where `package` drops the built jar. Override with -Dpdds.deploy.dir=... -->
-        <pdds.deploy.dir>C:/Users/thaku/AppData/Local/JetBrains/IntelliJIdea2026.1/com.nickawrist.MinecraftDevServer/PermaDeath/plugins</pdds.deploy.dir>
+        <pdds.deploy.dir>C:/Users/thaku/AppData/Local/JetBrains/IntelliJIdea2026.1/com.nickawrist.MinecraftDevServer/ppd/plugins</pdds.deploy.dir>
     </properties>
 
     <build>
@@ -53,7 +53,7 @@
             <id>deploy-to-test-server</id>
             <activation>
                 <file>
-                    <exists>C:/Users/thaku/AppData/Local/JetBrains/IntelliJIdea2026.1/com.nickawrist.MinecraftDevServer/PermaDeath/plugins</exists>
+                    <exists>C:/Users/thaku/AppData/Local/JetBrains/IntelliJIdea2026.1/com.nickawrist.MinecraftDevServer/ppd/plugins</exists>
                 </file>
             </activation>
             <build>

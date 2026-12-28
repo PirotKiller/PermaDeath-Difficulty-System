@@ -122,14 +122,23 @@ public class RelicAbilityListener implements Listener {
                 removeNegativeEffects(player);
             }
 
-            // Curse Remover — negative-effect immunity and clears inventory-slot penalties.
+            // Curse Remover — negative-effect immunity, and optionally wipes slot penalties.
+            //
+            // The penalty wipe is gated on relics.curse-remover.auto-clear-penalties, default
+            // off. Opt-in because the aggressive variant makes mission penalties untestable
+            // for anyone who has the relic in inventory, and leaves no visible counterplay
+            // for the lock to be meaningful. Flip the config to true to restore the old
+            // "nullify penalties while held" behaviour.
             boolean hasCurseRemover = relics.hasRelic(player, "curse-remover");
             if (hasCurseRemover) {
                 removeNegativeEffects(player);
-                var missions = plugin.getMissionManager();
-                var penalties = missions == null ? null : missions.getPenaltyManager();
-                if (penalties != null && !penalties.getLockedSlots(player.getUniqueId()).isEmpty()) {
-                    penalties.removeAllPenalties(player.getUniqueId());
+                if (plugin.getConfigManager().getBoolean(
+                        "relics.curse-remover.auto-clear-penalties", false)) {
+                    var missions = plugin.getMissionManager();
+                    var penalties = missions == null ? null : missions.getPenaltyManager();
+                    if (penalties != null && !penalties.getLockedSlots(player.getUniqueId()).isEmpty()) {
+                        penalties.removeAllPenalties(player.getUniqueId());
+                    }
                 }
             }
 

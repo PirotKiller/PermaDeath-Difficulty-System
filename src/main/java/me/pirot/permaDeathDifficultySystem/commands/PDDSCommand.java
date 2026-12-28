@@ -27,6 +27,7 @@ import java.util.Set;
  * /pdds penalty remove <player> <slot>
  * /pdds penalty list <player>
  * /pdds relic give <player> <relic>
+ * /pdds relic giveall [player]
  * /pdds relic list
  * /pdds mission status [player]
  * /pdds mission complete <player>
@@ -201,7 +202,7 @@ public class PDDSCommand implements CommandExecutor {
         if (!require(sender, PERM_RELIC)) return;
 
         if (args.length < 2) {
-            sender.sendMessage(Component.text("Usage: /pdds relic <give|list>", NamedTextColor.YELLOW));
+            sender.sendMessage(Component.text("Usage: /pdds relic <give|giveall|list>", NamedTextColor.YELLOW));
             return;
         }
 
@@ -226,6 +227,27 @@ public class PDDSCommand implements CommandExecutor {
                     sender.sendMessage(Component.text("Relic '" + relicId + "' not found! Use /pdds relic list", NamedTextColor.RED));
                 }
             }
+            case "giveall" -> {
+                Player target;
+                if (args.length >= 3) {
+                    target = Bukkit.getPlayer(args[2]);
+                } else if (sender instanceof Player p) {
+                    target = p;
+                } else {
+                    sender.sendMessage(Component.text("Specify a player!", NamedTextColor.RED));
+                    return;
+                }
+                if (target == null) {
+                    sender.sendMessage(Component.text("Player not found!", NamedTextColor.RED));
+                    return;
+                }
+                int count = 0;
+                for (String id : plugin.getRelicManager().getRelicIds()) {
+                    if (plugin.getRelicManager().giveRelic(target, id)) count++;
+                }
+                sender.sendMessage(Component.text("Gave " + count + " relics to " + target.getName(), NamedTextColor.GREEN));
+                target.sendMessage(Component.text("§6§l✦ You received " + count + " relics ✦"));
+            }
             case "list" -> {
                 sender.sendMessage(Component.text("=== Available Relics ===", NamedTextColor.GOLD, TextDecoration.BOLD));
                 for (String id : plugin.getRelicManager().getRelicIds()) {
@@ -236,7 +258,7 @@ public class PDDSCommand implements CommandExecutor {
                             NamedTextColor.YELLOW));
                 }
             }
-            default -> sender.sendMessage(Component.text("Usage: /pdds relic <give|list>", NamedTextColor.YELLOW));
+            default -> sender.sendMessage(Component.text("Usage: /pdds relic <give|giveall|list>", NamedTextColor.YELLOW));
         }
     }
 
@@ -359,6 +381,8 @@ public class PDDSCommand implements CommandExecutor {
                 .append(Component.text(" — List locked slots", NamedTextColor.GRAY)));
         sender.sendMessage(Component.text("  /pdds relic give <player> <id>", NamedTextColor.YELLOW)
                 .append(Component.text(" — Give a relic", NamedTextColor.GRAY)));
+        sender.sendMessage(Component.text("  /pdds relic giveall [player]", NamedTextColor.YELLOW)
+                .append(Component.text(" — Give every relic", NamedTextColor.GRAY)));
         sender.sendMessage(Component.text("  /pdds relic list", NamedTextColor.YELLOW)
                 .append(Component.text(" — List all relics", NamedTextColor.GRAY)));
         sender.sendMessage(Component.text("  /pdds mission status [player]", NamedTextColor.YELLOW)

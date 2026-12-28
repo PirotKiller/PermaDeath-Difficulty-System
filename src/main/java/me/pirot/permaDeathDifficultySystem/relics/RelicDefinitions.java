@@ -343,7 +343,7 @@ public class RelicDefinitions {
         ItemMeta meta = item.getItemMeta();
         meta.displayName(Component.text("Curse Remover", NamedTextColor.WHITE, TextDecoration.BOLD));
         meta.lore(buildLore("Tier 3 Relic", "Immunity to negative effects",
-                "Removes inventory penalties", "Prevents Totem failure",
+                "Prevents Totem failure",
                 "§cBreaks if player uses a Totem or dies"));
         meta.addEnchant(Enchantment.VANISHING_CURSE, 1, true);
         meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
